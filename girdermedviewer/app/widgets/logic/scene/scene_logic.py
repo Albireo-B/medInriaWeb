@@ -64,6 +64,7 @@ class SceneLogic(BaseLogic[SceneState]):
         self.segmentation_handler = SegmentationHandler(self.server, views_logic)
         self.segmentation_handler.segment_selected.connect(self.segment_selected)
         self.segmentation_handler.segment_cleared.connect(self.segment_cleared)
+        self.server.controller.on_client_connected.add(self._clear_scene_on_client_connected)
 
     def _get_presets_from_preset_parser(self, preset_parser: PresetParser) -> list[Preset]:
         return [
@@ -246,22 +247,11 @@ class SceneLogic(BaseLogic[SceneState]):
 
     def _show_save_dialog(self, object_id: str) -> None:
         object_logic = self.object_logics.get(object_id)
-        # Add suffix for filter types
-        extension = ""
-        if isinstance(object_logic, SegmentationFilterLogic):
-            extension = FilterType.SEGMENTATION.value
-        elif isinstance(object_logic, GaussianFilterLogic):
-            extension = FilterType.GAUSSIAN_BLUR.value
-        elif isinstance(object_logic, StreamlineFilterLogic):
-            extension = FilterType.STREAMLINE.value
-
         base_name = object_logic.scene_object.name
-
         # Remove file extension
         if "." in base_name:
             base_name = base_name.rsplit(".", 1)[0]
 
-        base_name = f"{base_name}_{extension}"
         self.data.save_dialog_filename = base_name
         self.data.save_dialog_folder_id = None
         # Set default folder (source folder if available)
@@ -348,6 +338,9 @@ class SceneLogic(BaseLogic[SceneState]):
         object_ids = [obj._id for obj in self.scene.objects]
         for object_id in object_ids:
             self.remove_object(object_id)
+
+    def _clear_scene_on_client_connected(self):
+        self.clear_scene()
 
     def set_ui(self, ui: SceneUI):
         ui.delete_clicked.connect(self.remove_object)
