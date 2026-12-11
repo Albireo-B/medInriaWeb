@@ -51,10 +51,11 @@ class GirderLoadLogic(BaseLogic[None]):
             updated=format_date(item.get("updated"), self._date_format),
             size=item.get("humanSize", "0 B"),
         )
+        # Preserve structured metadata (needed for segmentation restore); UI renders values as text.
         metadata = SceneObjectMetadata(
             self.server,
-            parent_meta={str(key): str(value) for key, value in parent_meta},
-            meta={str(key): str(value) for key, value in item.get("meta", {}).items()},
+            parent_meta={str(key): value for key, value in parent_meta},
+            meta={str(key): value for key, value in item.get("meta", {}).items()},
         )
         return SceneObject(
             self.server,

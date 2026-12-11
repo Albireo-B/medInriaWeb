@@ -1,6 +1,6 @@
 from typing import Any
 
-from trame.widgets import html
+from trame.widgets import gwc, html
 from trame.widgets import vuetify3 as v3
 from trame_dataclass.v2 import Provider, get_instance
 from trame_server.utils.typed_state import TypedState
@@ -27,6 +27,7 @@ class SceneObjectUI(v3.VExpansionPanel):
     delete_clicked = Signal(str)
     visibility_clicked = Signal(str)
     overlay_clicked = Signal(str)
+    save_clicked = Signal(str)
 
     def __init__(self, obj: str, scene: str, **kwargs) -> None:
         super().__init__(classes="item-card", **kwargs)
@@ -83,6 +84,18 @@ class SceneObjectUI(v3.VExpansionPanel):
                         icon=("display.is_visible ? 'mdi-eye-outline' : 'mdi-eye-off-outline'",),
                         size="small",
                         tooltip=("display.is_visible ? 'Hide' : 'Show'",),
+                    )
+                    LoadingButton(
+                        v_if=(f"{self._obj}.gui.saving",),
+                        size="small",
+                        tooltip="Saving to Girder...",
+                    )
+                    Button(
+                        v_if=(f"!{self._obj}.gui.saving && {self._obj}.filter_type",),
+                        click_stop=(self.save_clicked, f"[{self._obj}._id]"),
+                        icon="mdi-content-save-outline",
+                        size="small",
+                        tooltip="Save to Girder",
                     )
 
             with v3.VExpansionPanelText(v_if=(f"!{self._obj}.gui.loading",)), v3.VCard():
@@ -201,6 +214,14 @@ class SceneUI(html.Div):
     segment_clicked = Signal(str, str)
     visibility_clicked = Signal(str)
     overlay_clicked = Signal(str)
+    save_clicked = Signal(str)
+    save_confirmed = Signal()
+    folder_selected = Signal(dict[str, Any])  # folder_id
+    save_dialog_cancel = Signal()
+    folder_dialog_cancel = Signal()
+    location_updated = Signal(dict[str, Any])
+    source_picker_confirmed = Signal()
+    source_picker_canceled = Signal()
 
     def __init__(self, **kwargs):
         super().__init__(classes="scene-drawer", **kwargs)
@@ -212,10 +233,26 @@ class SceneUI(html.Div):
         self.object_ui.delete_clicked.connect(self.delete_clicked)
         self.object_ui.visibility_clicked.connect(self.visibility_clicked)
         self.object_ui.overlay_clicked.connect(self.overlay_clicked)
+        self.object_ui.save_clicked.connect(self.save_clicked)
         self.object_ui.filter_toolbar.filter_clicked.connect(self.filter_clicked)
         self.object_ui.filter_ui.segmentation_filter.add_segment_clicked.connect(self.add_segment_clicked)
         self.object_ui.filter_ui.segmentation_filter.delete_segment_clicked.connect(self.delete_segment_clicked)
         self.object_ui.filter_ui.segmentation_filter.segment_clicked.connect(self.segment_clicked)
+        self.save_dialog_cancel.connect(self._close_save_dialog)
+        self.folder_dialog_cancel.connect(self._close_folder_dialog)
+        self.location_updated.connect(self._on_location_updated)
+
+    def _open_folder_dialog(self):
+        self._typed_state.data.folder_dialog_visible = True
+
+    def _close_save_dialog(self):
+        self._typed_state.data.save_dialog_visible = False
+
+    def _close_folder_dialog(self):
+        self._typed_state.data.folder_dialog_visible = False
+
+    def _on_location_updated(self, location):
+        self._typed_state.data.folder_dialog_location = location
 
     def _build_ui(self):
         with self, self._scene.provide_as("scene"):
@@ -237,3 +274,113 @@ class SceneUI(html.Div):
                 classes="d-flex justify-center font-italic",
                 text="Select data to get started",
             )
+            v3.VSnackbar(
+                v_model=(self._typed_state.name.is_notification_visible,),
+                color=(self._typed_state.name.notification_color,),
+                text=(self._typed_state.name.notification_message,),
+                timeout=5000,
+            )
+            # Save dialog
+            with v3.VDialog(
+                v_model=(self._typed_state.name.save_dialog_visible,),
+                max_width="500px",
+            ):
+                with v3.VCard():
+                    v3.VCardTitle(text="Save to Girder")
+                    with v3.VCardText():
+                        v3.VTextField(
+                            label="Filename",
+                            v_model=(self._typed_state.name.save_dialog_filename,),
+                            hint="Enter filename for the saved item",
+                        )
+                        with html.Div(classes="d-flex align-center ga-2"):
+                            v3.VTextField(
+                                label="Folder",
+                                v_model=(self._typed_state.name.save_dialog_folder_name,),
+                                readonly=True,
+                                hint="Select folder to save to",
+                                classes="flex-grow-1",
+                            )
+                            Button(
+                                icon="mdi-folder-outline",
+                                tooltip="Select folder",
+                                click=f"{self._typed_state.name.folder_dialog_visible} = true",
+                            )
+                        v3.VCheckbox(
+                            label="Overwrite if exists",
+                            v_model=(self._typed_state.name.save_dialog_overwrite,),
+                        )
+                    with v3.VCardActions():
+                        v3.VSpacer()
+                        v3.VBtn(
+                            text="Cancel",
+                            click=f"{self._typed_state.name.save_dialog_visible} = false",
+                        )
+                        v3.VBtn(
+                            text="Save",
+                            color="primary",
+                            click=(self.save_confirmed,),
+                        )
+            # Folder selection dialog
+            with v3.VDialog(
+                v_model=(self._typed_state.name.folder_dialog_visible,),
+                width=800,
+            ):
+                with v3.VCard():
+                    v3.VCardTitle(text="Select folder")
+                    with v3.VCardText(classes="pa-0"):
+                        gwc.GirderFileManager(
+                            classes="girder-browser",
+                            v_if=(self._typed_state.name.folder_dialog_location,),
+                            location=(self._typed_state.name.folder_dialog_location,),
+                            update_location=(self._on_location_updated, "[$event]"),
+                        )
+                    with v3.VCardActions(classes="justify-end"):
+                        v3.VSpacer()
+                        v3.VBtn(
+                            text="Cancel",
+                            click=f"{self._typed_state.name.folder_dialog_visible} = false",
+                        )
+                        v3.VBtn(
+                            text="Select Folder",
+                            color="primary",
+                            click=(self.folder_selected, f"[{self._typed_state.name.folder_dialog_location}]"),
+                        )
+            # Segmentation source picker dialog
+            with (
+                v3.VDialog(
+                    v_model=(self._typed_state.name.source_picker_dialog_visible,),
+                    max_width="500px",
+                ),
+                v3.VCard(),
+            ):
+                v3.VCardTitle(text="Select source image")
+                with v3.VCardText():
+                    html.Div(
+                        f"Segmentation: {{{{ {self._typed_state.name.source_picker_segmentation_name} }}}}",
+                        classes="text-subtitle-2 mb-2",
+                        v_if=(self._typed_state.name.source_picker_segmentation_name,),
+                    )
+                    Text(
+                        text="Select the source image volume to attach this segmentation to.",
+                        classes="mb-4",
+                    )
+                    v3.VSelect(
+                        label="Source volume",
+                        v_model=(self._typed_state.name.source_picker_volume_id,),
+                        items=(self._typed_state.name.source_picker_volume_items,),
+                        item_title="title",
+                        item_value="value",
+                        hide_details=True,
+                    )
+                with v3.VCardActions():
+                    v3.VSpacer()
+                    v3.VBtn(
+                        text="Cancel",
+                        click=(self.source_picker_canceled,),
+                    )
+                    v3.VBtn(
+                        text="Attach",
+                        color="primary",
+                        click=(self.source_picker_confirmed,),
+                    )
