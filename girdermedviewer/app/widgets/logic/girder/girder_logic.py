@@ -56,6 +56,7 @@ class GirderLogic(BaseLogic[None]):
 
         scene_logic.object_load_canceled.connect(self.load_logic.cancel_fetch_task)
         scene_logic.object_save_requested.connect(self._save_object)
+        scene_logic.segmentation_source_load_requested.connect(self._load_source_item_for_segmentation)
         self.save_logic.object_saved.connect(scene_logic.on_object_saved)
         self.save_logic.object_save_failed.connect(scene_logic.on_object_save_failed)
         scene_logic.object_removed.connect(self.browser_logic.unselect_item)
@@ -68,6 +69,20 @@ class GirderLogic(BaseLogic[None]):
         object_logic = self.scene_logic.object_logics.get(object_id)
         if object_logic is not None:
             self.save_logic.save_object(object_logic, folder_id, filename, overwrite)
+
+    def _load_source_item_for_segmentation(self, source_item_id: str) -> None:
+        # Avoid duplicate load if already in scene/loading
+        for obj in self.scene_logic.scene.objects:
+            if obj.database_id == source_item_id:
+                return
+        try:
+            item = self.load_logic.file_fetcher.girder_client.getItem(source_item_id)
+        except Exception:
+            self.scene_logic.on_segmentation_source_load_failed(source_item_id, "Source image could not be loaded automatically.")
+            return
+        # Mark in browser so it doesn't appear reopenable twice.
+        self.browser_logic.mark_item_selected(item)
+        self.load_logic.format_item(item)
 
     def _load_girder_config(self, app_config: AppConfig) -> None:
         if app_config.default_url is not None:

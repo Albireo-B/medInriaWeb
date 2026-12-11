@@ -20,3 +20,9 @@ class SceneState:
     # Folder selection dialog state
     folder_dialog_visible: bool = False
     folder_dialog_location: dict[str, str] | None = None
+    # Segmentation source picker dialog state
+    source_picker_dialog_visible: bool = False
+    source_picker_segmentation_object_id: str | None = None
+    source_picker_segmentation_name: str = ""
+    source_picker_volume_id: str | None = None
+    source_picker_volume_items: list[dict[str, str]] = field(default_factory=list)

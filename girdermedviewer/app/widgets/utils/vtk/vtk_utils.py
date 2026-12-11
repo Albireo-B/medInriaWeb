@@ -943,7 +943,8 @@ def save_volume(image_data: vtkImageData, file_path: str) -> None:
         writer.SetSFormMatrix(vtkMatrix4x4())
     elif file_path.endswith(".mha"):
         writer = vtkMetaImageWriter()
-        writer.SetCompression(True)
+        # Keep single-file .mha (no separate .zraw sidecar) for Girder upload/download.
+        writer.SetCompression(False)
     else:
         raise ValueError(f"File format is not handled for {file_path}")
 

@@ -104,7 +104,8 @@ class GirderSaveLogic(BaseLogic[None]):
         filename: str = "",
         overwrite: bool = False,
         segmentation_metadata: dict | None = None,
-    ) -> str:
+        existing_item_id: str | None = None,
+    ) -> tuple[str, str]:
         """Blocking, to be run in a thread. Returns the name of the item created in Girder."""
         client = self._get_girder_client()
         if folder_id is None:
@@ -127,12 +128,16 @@ class GirderSaveLogic(BaseLogic[None]):
                 save_mesh(data, file_path)
 
             with self._upload_lock:
-                logger.debug(f"Uploading {name} to folder {folder_id}")
-                existing_item = (
-                    next(iter(client.listItem(folder_id, name=name)), None)
-                    if overwrite
-                    else None
-                )
+                existing_item = None
+                if overwrite and existing_item_id:
+                    try:
+                        candidate = client.getItem(existing_item_id)
+                    except Exception:
+                        candidate = None
+                    if candidate and candidate.get("folderId") == folder_id:
+                        existing_item = candidate
+                if overwrite and existing_item is None:
+                    existing_item = next(iter(client.listItem(folder_id, name=name)), None)
 
                 if existing_item is not None:
                     files = list(client.listFile(existing_item["_id"]))
@@ -141,7 +146,7 @@ class GirderSaveLogic(BaseLogic[None]):
 
                     existing_file = files[0]
                     with open(file_path, "rb") as stream:
-                        client.put(f"file/{existing_file['_id']}/contents", parameters={"size": Path(file_path).stat().st_size}, data=stream,)
+                        client.uploadFileContents(existing_file["_id"], stream, Path(file_path).stat().st_size)
 
                     item_id = existing_item["_id"]
                     item_name = existing_item["name"]
@@ -154,7 +159,7 @@ class GirderSaveLogic(BaseLogic[None]):
                 if segmentation_metadata:
                     client.addMetadataToItem(item_id, segmentation_metadata)
 
-        return item_name
+        return item_name, item_id
 
     async def _save(
         self,
@@ -168,9 +173,11 @@ class GirderSaveLogic(BaseLogic[None]):
         filename: str = "",
         overwrite: bool = False,
         segmentation_metadata: dict | None = None,
+        object_logic: SceneObjectLogic | None = None,
+        existing_item_id: str | None = None,
     ) -> None:
         try:
-            name = await asyncio.to_thread(
+            name, item_id = await asyncio.to_thread(
                 self._write_and_upload,
                 data,
                 is_volume,
@@ -181,7 +188,11 @@ class GirderSaveLogic(BaseLogic[None]):
                 filename,
                 overwrite,
                 segmentation_metadata,
+                existing_item_id,
             )
+            # Remember saved Girder item id so future saves can overwrite/update this object.
+            if object_logic is not None and item_id:
+                object_logic.source_database_id = item_id
             self.object_saved(object_id, name)
         except Exception as error:  # The task must always report back, otherwise the object stays "saving"
             logger.exception(f"Error saving {object_id} to Girder")
@@ -191,27 +202,33 @@ class GirderSaveLogic(BaseLogic[None]):
             self.save_tasks.pop(object_id, None)
 
     def _extract_segmentation_metadata(self, object_logic: SceneObjectLogic) -> dict | None:
-        """Extract segmentation metadata to save as Girder item metadata."""
+        """Extract minimal segmentation metadata to save as Girder item metadata."""
         from ..scene.filters.segmentation_filter_logic import SegmentationFilterLogic
 
         if not isinstance(object_logic, SegmentationFilterLogic):
             return None
 
-        segments_data = []
-        for segment in object_logic.segments:
-            segments_data.append({
+        segments_data = [
+            {
                 "name": segment.name,
                 "value": segment.value,
                 "color": segment.display.color,
                 "is_visible": segment.display.is_visible,
-            })
+            }
+            for segment in object_logic.segments
+        ]
 
-        return {
+        metadata = {
             "segmentation": {
+                "version": 1,
                 "segments": segments_data,
-                "source_image_id": object_logic.input_id,
             }
         }
+        # Stable Girder source reference (needed to restore/attach on load)
+        source_item_id = getattr(object_logic, "source_image_database_id", None) or object_logic.source_database_id
+        if source_item_id:
+            metadata["segmentation"]["source_item_id"] = source_item_id
+        return metadata
 
     def save_object(
         self,
@@ -231,6 +248,16 @@ class GirderSaveLogic(BaseLogic[None]):
 
         is_volume = object_logic.scene_object.object_type == SceneObjectType.VOLUME
         segmentation_metadata = self._extract_segmentation_metadata(object_logic)
+        if segmentation_metadata and data is not None:
+            dims = tuple(data.GetDimensions())
+            if dims[0] <= 1 and dims[1] <= 1 and dims[2] <= 1:
+                raise ValueError(f"Refusing to save invalid segmentation (dims={dims})")
+
+        own_item_id = None
+        if segmentation_metadata:
+            source_image_id = getattr(object_logic, "source_image_database_id", None)
+            if source_image_id and object_logic.source_database_id and object_logic.source_database_id != source_image_id:
+                own_item_id = object_logic.source_database_id
 
         self.save_tasks[object_id] = create_task(
             self._save(
@@ -244,5 +271,7 @@ class GirderSaveLogic(BaseLogic[None]):
                 filename,
                 overwrite,
                 segmentation_metadata,
+                object_logic,
+                own_item_id,
             )
         )

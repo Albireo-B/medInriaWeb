@@ -80,6 +80,13 @@ class GirderBrowserLogic(BaseLogic[GirderBrowserState]):
             selected_item for selected_item in selected_items if selected_item.location_id == location_id
         ]
 
+    def mark_item_selected(self, item: dict[str, Any]) -> None:
+        """Mark an item as selected in the browser without emitting item_selected."""
+        item_id = item.get("_id")
+        if not item_id or self._is_item_selected(item_id):
+            return
+        self.data.selected_items += [GirderItem(_id=item_id, location_id=item.get("folderId"))]
+
     def unselect_item(self, _, item_id: str) -> None:
         if not self._is_item_selected(item_id):
             logger.info(f"Item {item_id} is not currently selected")

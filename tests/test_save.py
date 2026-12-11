@@ -178,7 +178,9 @@ class FakeGirderClient:
         if self.error:
             raise self.error
         self.uploads.append((folder_id, filename, Path(file_path).read_bytes()))
-        self.items[f"uploaded{len(self.uploads)}"] = {"name": filename, "folderId": folder_id, "files": 1}
+        item_id = f"uploaded{len(self.uploads)}"
+        self.items[item_id] = {"_id": item_id, "name": filename, "folderId": folder_id, "files": 1}
+        return {"itemId": item_id}
 
 
 def _save(client: FakeGirderClient, data, is_volume=True, stem="brain_gaussian blur", extension=".nii.gz"):

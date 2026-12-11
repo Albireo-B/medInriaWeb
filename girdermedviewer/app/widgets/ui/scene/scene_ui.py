@@ -220,6 +220,8 @@ class SceneUI(html.Div):
     save_dialog_cancel = Signal()
     folder_dialog_cancel = Signal()
     location_updated = Signal(dict[str, Any])
+    source_picker_confirmed = Signal()
+    source_picker_canceled = Signal()
 
     def __init__(self, **kwargs):
         super().__init__(classes="scene-drawer", **kwargs)
@@ -344,3 +346,41 @@ class SceneUI(html.Div):
                             color="primary",
                             click=(self.folder_selected, f"[{self._typed_state.name.folder_dialog_location}]"),
                         )
+            # Segmentation source picker dialog
+            with (
+                v3.VDialog(
+                    v_model=(self._typed_state.name.source_picker_dialog_visible,),
+                    max_width="500px",
+                ),
+                v3.VCard(),
+            ):
+                v3.VCardTitle(text="Select source image")
+                with v3.VCardText():
+                    html.Div(
+                        f"Segmentation: {{{{ {self._typed_state.name.source_picker_segmentation_name} }}}}",
+                        classes="text-subtitle-2 mb-2",
+                        v_if=(self._typed_state.name.source_picker_segmentation_name,),
+                    )
+                    Text(
+                        text="Select the source image volume to attach this segmentation to.",
+                        classes="mb-4",
+                    )
+                    v3.VSelect(
+                        label="Source volume",
+                        v_model=(self._typed_state.name.source_picker_volume_id,),
+                        items=(self._typed_state.name.source_picker_volume_items,),
+                        item_title="title",
+                        item_value="value",
+                        hide_details=True,
+                    )
+                with v3.VCardActions():
+                    v3.VSpacer()
+                    v3.VBtn(
+                        text="Cancel",
+                        click=(self.source_picker_canceled,),
+                    )
+                    v3.VBtn(
+                        text="Attach",
+                        color="primary",
+                        click=(self.source_picker_confirmed,),
+                    )

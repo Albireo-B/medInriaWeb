@@ -1,5 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
+from typing import Any
 
 from trame_dataclass.v2 import (
     ClientOnly,
@@ -37,8 +38,8 @@ class SceneObjectInfo(StateDataModel):
 
 
 class SceneObjectMetadata(StateDataModel):
-    meta = Sync(dict[str | str] | None)
-    parent_meta = Sync(dict[str | str] | None)
+    meta = Sync(dict[str, Any] | None)
+    parent_meta = Sync(dict[str, Any] | None)
 
 
 class SceneObjectGUI(StateDataModel):
@@ -108,6 +109,8 @@ class SceneObjectLogic(BaseLogic[None], ABC):
         # Girder item and file the data originally comes from, inherited by the objects computed from it
         self.source_database_id: str | None = scene_object.database_id or None
         self.source_file_name: str | None = None
+        # For derived objects (e.g. segmentations), stable Girder item id of the source image.
+        self.source_image_database_id: str | None = None
 
     @property
     def is_visible(self) -> bool:
