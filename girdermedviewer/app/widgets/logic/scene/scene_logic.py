@@ -718,13 +718,7 @@ class SceneLogic(BaseLogic[SceneState]):
     def on_object_saved(self, object_id: str, file_name: str) -> None:
         self._set_object_saving(object_id, False)
         object_logic = self.object_logics.get(object_id)
-        dims = ""
-        if object_logic and object_logic.object_data is not None:
-            try:
-                dims = f" dims={tuple(object_logic.object_data.GetDimensions())}"
-            except Exception:
-                pass
-        self._notify(f"Saved to Girder as {file_name}{dims}", "success")
+        self._notify(f"Saved to Girder as {file_name}", "success")
 
     def on_object_save_failed(self, object_id: str, reason: str) -> None:
         self._set_object_saving(object_id, False)
